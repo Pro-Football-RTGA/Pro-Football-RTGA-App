@@ -8,7 +8,7 @@ from datetime import datetime
 
 load_dotenv()
 
-YEARS = list(range(2015, datetime.now().year))
+YEARS = list(range(2015, nfl.get_current_season() + 1))
 
 def get_client():
     url = os.getenv("SUPABASE_URL")

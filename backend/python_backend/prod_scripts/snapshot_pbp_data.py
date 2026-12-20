@@ -8,7 +8,7 @@ load_dotenv()
 WANDB_PROJECT = os.getenv("WANDB_PROJECT")
 WANDB_ENTITY = os.getenv("WANDB_ENTITY")
 
-SEASONS = list(range(2015, 2026))
+SEASONS = list(range(2015, nfl.get_current_season() + 1))
 OUTPUT_DIR = "prod_scripts/snapshot_tmp/pbp"
 
 def main():

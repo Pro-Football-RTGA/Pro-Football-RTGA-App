@@ -17,14 +17,25 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
+      pbp: ${{ steps.check.outputs.pbp }}
+      player_stats: ${{ steps.check.outputs.player_stats }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Fetch latest nflverse timestamps
         id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          PBP=$(curl -s https://api.github.com/repos/nflverse/nflverse-data/releases/tags/pbp | jq -r '[.assets[].updated_at] | max')
-          PLAYER_STATS=$(curl -s https://api.github.com/repos/nflverse/nflverse-data/releases/tags/player_stats | jq -r '[.assets[].updated_at] | max')
+          set -euo pipefail
+          latest() {
+            curl -sS --fail-with-body --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/nflverse/nflverse-data/releases/tags/$1" \
+              | jq -er '[.assets[].updated_at] | max'
+          }
+          PBP=$(latest pbp)
+          PLAYER_STATS=$(latest stats_player)
           echo "pbp=$PBP" >> "$GITHUB_OUTPUT"
           echo "player_stats=$PLAYER_STATS" >> "$GITHUB_OUTPUT"
 
@@ -39,19 +50,6 @@ jobs:
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Save new watermark
-        if: steps.compare.outputs.changed == 'true'
-        run: echo "${{ steps.check.outputs.pbp }}|${{ steps.check.outputs.player_stats }}" > .nflverse_watermark.txt
-
-      - name: Commit updated watermark
-        if: steps.compare.outputs.changed == 'true'
-        run: |
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
-          git add .nflverse_watermark.txt
-          git commit -m "Update nflverse data watermark [skip ci]"
-          git push
 
   snapshot-data:
     needs: check-nflverse-data
@@ -159,6 +157,25 @@ jobs:
           pip install -r requirements.txt --break-system-packages
       - name: Train TabSyn model
         run: python prod_scripts/train_tabsyn.py
+
+  # Saved only after training succeeds, so a failed run is retried next time.
+  save-watermark:
+    needs: [check-nflverse-data, train-outcome-model, train-play-call-model, train-tabsyn-model]
+    if: success() && needs.check-nflverse-data.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Save new watermark
+        run: echo "${{ needs.check-nflverse-data.outputs.pbp }}|${{ needs.check-nflverse-data.outputs.player_stats }}" > .nflverse_watermark.txt
+
+      - name: Commit updated watermark
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add .nflverse_watermark.txt
+          git commit -m "Update nflverse data watermark [skip ci]"
+          git push
 
   notify:
     needs: [train-outcome-model, train-play-call-model, train-tabsyn-model]
