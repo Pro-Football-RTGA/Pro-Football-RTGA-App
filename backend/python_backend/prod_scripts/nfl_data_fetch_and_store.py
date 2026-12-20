@@ -17,12 +17,20 @@ def get_client():
         raise ValueError("Missing SUPABASE_URL or SUPABASE_KEY in environment")
     return create_client(url, key)
 
+def clear_table(supabase, table_name, batch_size=2000):
+    """Delete in id ranges; one delete of the whole table hits the statement timeout."""
+    while True:
+        rows = supabase.table(table_name).select("id").order("id").limit(1).execute().data
+        if not rows:
+            return
+        supabase.table(table_name).delete().lt("id", rows[0]["id"] + batch_size).execute()
+
 def store_table(supabase, table_name, df):
     if df.is_empty():
         return
     
     records = df.to_dicts()
-    supabase.table(table_name).delete().neq("id", 0).execute()
+    clear_table(supabase, table_name)
 
     chunk_size = 1000
     for i in range(0, len(records), chunk_size):
